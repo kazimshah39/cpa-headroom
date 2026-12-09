@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	version    = "0.1.4"
+	version    = "0.1.5"
 	pluginID   = "cpa-headroom"
 	pluginName = "Headroom"
 )
@@ -92,9 +93,9 @@ func configure(raw []byte) error {
 	}
 	recent := &recentBodies{}
 	if current := settings.Load(); current != nil && current.config == cfg {
-		// CPA may reconfigure a plugin with unchanged settings while a combo
-		// is in flight. Its later candidates still reuse the first pass.
-		recent = current.recent
+		// Preserve in-flight combo fingerprints and the service stats cache
+		// when CPA republishes exactly the same settings.
+		return nil
 	}
 	settings.Store(&runtimeConfig{config: cfg, client: &http.Client{Timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, stats: store, service: &serviceCache{}, recent: recent})
 	return nil
@@ -145,7 +146,7 @@ type candidate struct {
 func candidates(body map[string]any, min int, includeUser bool) []candidate {
 	var out []candidate
 	add := func(m map[string]any, key, role string) {
-		if s, ok := m[key].(string); ok && len(s) >= min {
+		if s, ok := m[key].(string); ok && len(s) >= min && strings.TrimSpace(s) != "" && !strings.Contains(s, "[headroom:") {
 			out = append(out, candidate{s, role, func(v string) { m[key] = v }})
 		}
 	}
@@ -233,6 +234,14 @@ func candidates(body map[string]any, min int, includeUser bool) []candidate {
 	}
 	return out
 }
+func compressorIOError(err error, phase string) error {
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		return errors.New("Headroom timed out " + phase)
+	}
+	return errors.New("Headroom connection failed " + phase)
+}
+
 func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, failure error) {
 	started := time.Now()
 	event := metricEvent{Model: req.Model, Status: "skipped"}
@@ -268,6 +277,10 @@ func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, fail
 		message := map[string]any{"role": c.role, "content": c.text}
 		if c.role == "tool" {
 			message["tool_call_id"] = fmt.Sprintf("headroom_%d", i)
+		} else {
+			// The optional OpenAI message name identifies each projected user
+			// field, even if two consecutive messages have the same role.
+			message["name"] = fmt.Sprintf("headroom_%d", i)
 		}
 		messages = append(messages, message)
 	}
@@ -289,15 +302,18 @@ func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, fail
 	event.Status = "unchanged"
 	res, err := cfg.client.Do(request)
 	if err != nil {
-		return nil, errors.New("Headroom unavailable or timed out")
+		return nil, compressorIOError(err, "waiting for headers")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("Headroom HTTP %d", res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, (32<<20)+1))
-	if err != nil || len(raw) > 32<<20 {
-		return nil, errors.New("invalid or oversized Headroom response")
+	if err != nil {
+		return nil, compressorIOError(err, "reading the body")
+	}
+	if len(raw) > 32<<20 {
+		return nil, errors.New("oversized Headroom response")
 	}
 	var result struct {
 		Messages []map[string]any `json:"messages"`
@@ -315,7 +331,7 @@ func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, fail
 	if len(result.Hashes) > 0 || len(result.Messages) != len(messages) {
 		return nil, errors.New("Headroom returned retrieval markers or changed message count")
 	}
-	changed := 0
+	changed, rejected := 0, 0
 	allAccepted := true
 	var beforeBytes, afterBytes int64
 	for i, m := range result.Messages {
@@ -326,11 +342,20 @@ func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, fail
 			copyM[k] = v
 		}
 		copyM["content"] = original["content"]
-		if !ok || !reflect.DeepEqual(copyM, original) || strings.TrimSpace(s) == "" || strings.Contains(s, "[headroom:") {
-			return nil, errors.New("Headroom changed tool structure or returned invalid content")
+		if !reflect.DeepEqual(copyM, original) {
+			return nil, errors.New("Headroom changed message identity or structure")
 		}
 		beforeBytes += int64(len(selected[i].text))
 		afterBytes += int64(len(selected[i].text))
+		if !ok || strings.TrimSpace(s) == "" || strings.Contains(s, "[headroom:") {
+			// The returned position and message envelope still match. Keep the
+			// original text for this field, not the invalid replacement. An
+			// envelope mismatch or a retrieval marker in the batch metadata
+			// still rejects the whole batch.
+			rejected++
+			allAccepted = false
+			continue
+		}
 		if len(s) > len(selected[i].text) {
 			allAccepted = false
 		}
@@ -341,7 +366,13 @@ func compressBody(req interceptRequest, cfg *runtimeConfig) (output []byte, fail
 		}
 	}
 	if changed == 0 {
+		if rejected > 0 {
+			return nil, errors.New("Headroom returned no usable replacements")
+		}
 		return nil, nil
+	}
+	if rejected > 0 {
+		event.Reason = "Some Headroom replacements were rejected"
 	}
 	compressed, err := json.Marshal(body)
 	if err != nil {

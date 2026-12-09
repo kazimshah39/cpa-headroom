@@ -44,8 +44,11 @@ func managementHandle(raw []byte) ([]byte, error) {
 		cfg := settings.Load()
 		if cfg == nil {
 			status = 503
+		} else if snapshot := serviceSnapshot(cfg); snapshot != nil {
+			body, _ = json.Marshal(snapshot)
 		} else {
-			body, _ = json.Marshal(fetchService(cfg))
+			status = 202
+			body = []byte(`{"status":"refreshing"}`)
 		}
 	default:
 		status = 404

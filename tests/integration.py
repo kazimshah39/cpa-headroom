@@ -218,7 +218,15 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 totals = json.loads(stats_body)['totals']
                 assert status == 200 and totals['attempts'] == 5 and totals['failures'] == 1, totals
                 assert ORIGINAL.encode() not in stats_body and TRIMMED.encode() not in stats_body
-                assert request(MANAGEMENT + '/service-stats', admin)[0] == 200
+                for _ in range(30):
+                    code, body = request(MANAGEMENT + '/service-stats', admin)
+                    if code == 200:
+                        assert all(entry['ok'] for entry in json.loads(body)['endpoints'])
+                        break
+                    assert code == 202 and json.loads(body)['status'] == 'refreshing'
+                    time.sleep(.1)
+                else:
+                    raise AssertionError('Headroom service stats never refreshed')
                 # Python terminates Windows children without a graceful shutdown.
                 # Check the periodic writer has actually persisted the final totals
                 # before testing that a new CPA process reads them back.

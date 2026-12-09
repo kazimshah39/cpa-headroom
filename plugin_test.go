@@ -89,6 +89,47 @@ func TestFailOpen(t *testing.T) {
 		}
 	}
 }
+func TestInvalidReplacementDoesNotDiscardOtherFields(t *testing.T) {
+	for _, invalid := range []any{"", "[headroom: cannot resolve]", []any{map[string]any{"type": "image"}}} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var b struct{ Messages []map[string]any }
+			if err := json.NewDecoder(r.Body).Decode(&b); err != nil || len(b.Messages) != 2 {
+				t.Error("blank/marker fields must never be sent to the compressor")
+				http.Error(w, "bad fixture", 400)
+				return
+			}
+			b.Messages[0]["content"] = invalid
+			b.Messages[1]["content"] = "short"
+			json.NewEncoder(w).Encode(map[string]any{"messages": b.Messages, "tokens_before": 40, "tokens_after": 3})
+		}))
+		setup(t, s.URL)
+		raw := []byte(`{"messages":[{"role":"tool","content":"           "},{"role":"tool","content":"[headroom: old literal]"},{"role":"tool","tool_call_id":"original-1","content":"keep this original payload"},{"role":"tool","tool_call_id":"original-2","content":"replace this second payload"}]}`)
+		got, err := compressBody(interceptRequest{Body: raw}, settings.Load())
+		s.Close()
+		var actual, expected any
+		want := bytes.Replace(raw, []byte("replace this second payload"), []byte("short"), 1)
+		if err != nil || json.Unmarshal(got, &actual) != nil || json.Unmarshal(want, &expected) != nil || !reflect.DeepEqual(actual, expected) {
+			t.Fatalf("wrong fields changed: %v %s", err, got)
+		}
+	}
+}
+
+func TestRejectReorderedUserMessages(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Messages []map[string]any }
+		json.NewDecoder(r.Body).Decode(&b)
+		b.Messages[0], b.Messages[1] = b.Messages[1], b.Messages[0]
+		json.NewEncoder(w).Encode(b)
+	}))
+	defer s.Close()
+	setup(t, s.URL)
+	raw := []byte(`{"messages":[{"role":"user","content":"first large user message"},{"role":"user","content":"second large user message"}]}`)
+	got, err := compressBody(interceptRequest{Body: raw}, settings.Load())
+	if err == nil || got != nil {
+		t.Fatal("reordered fields must fail open")
+	}
+}
+
 func TestNoToolOutputNoNetwork(t *testing.T) {
 	setupConfig(t, "http://127.0.0.1:1", "compress_user_messages: false\n")
 	raw := []byte(`{"messages":[{"role":"user","content":"long user request remains intact"}]}`)
@@ -178,8 +219,8 @@ func TestTimeout(t *testing.T) {
 	setup(t, s.URL)
 	settings.Load().client.Timeout = 10 * time.Millisecond
 	got, e := compressBody(interceptRequest{Body: []byte(`{"messages":[{"role":"tool","content":"long enough to compress"}]}`)}, settings.Load())
-	if e == nil || got != nil {
-		t.Fatal("timeout must preserve original")
+	if e == nil || e.Error() != "Headroom timed out waiting for headers" || got != nil {
+		t.Fatal("header timeout must preserve original and report the phase", e)
 	}
 }
 func TestCompressionService(t *testing.T) {

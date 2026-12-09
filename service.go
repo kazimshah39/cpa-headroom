@@ -12,9 +12,10 @@ import (
 )
 
 type serviceCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	data map[string]any
+	mu         sync.Mutex
+	at         time.Time
+	refreshing bool
+	data       map[string]any
 }
 
 func pick(m map[string]any, keys ...string) map[string]any {
@@ -70,12 +71,29 @@ func servicePayload(path string, m map[string]any) map[string]any {
 	}
 	return map[string]any{}
 }
-func fetchService(cfg *runtimeConfig) map[string]any {
-	cfg.service.mu.Lock()
-	defer cfg.service.mu.Unlock()
-	if cfg.service.data != nil && time.Since(cfg.service.at) < 10*time.Second {
-		return cfg.service.data
+
+// serviceSnapshot never holds the incoming management request open while the
+// separate compression service is busy. Refresh at most once per cache window.
+func serviceSnapshot(cfg *runtimeConfig) map[string]any {
+	cache := cfg.service
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if !cache.refreshing && (cache.data == nil || time.Since(cache.at) >= 30*time.Second) {
+		cache.refreshing = true
+		go func() {
+			data := fetchService(cfg)
+			cache.mu.Lock()
+			defer cache.mu.Unlock()
+			cache.data, cache.at, cache.refreshing = data, time.Now(), false
+		}()
 	}
+	if cache.data == nil {
+		return nil
+	}
+	return cache.data
+}
+
+func fetchService(cfg *runtimeConfig) map[string]any {
 	paths := []string{"/livez", "/readyz", "/health", "/stats", "/stats-history"}
 	results := make([]map[string]any, len(paths))
 	var wg sync.WaitGroup
@@ -96,7 +114,7 @@ func fetchService(cfg *runtimeConfig) map[string]any {
 			u.Path = base.Path + path
 			u.RawQuery = ""
 			u.Fragment = ""
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			r, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 			if err != nil {
@@ -134,8 +152,5 @@ func fetchService(cfg *runtimeConfig) map[string]any {
 		}(i, path)
 	}
 	wg.Wait()
-	out := map[string]any{"fetched_at": time.Now().UTC(), "scope": "All traffic through this Headroom service; not limited to CPA", "endpoints": results}
-	cfg.service.at = time.Now()
-	cfg.service.data = out
-	return out
+	return map[string]any{"fetched_at": time.Now().UTC(), "scope": "All traffic through this Headroom service; not limited to CPA", "endpoints": results}
 }

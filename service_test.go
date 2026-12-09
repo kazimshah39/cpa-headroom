@@ -7,12 +7,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestServiceEndpointsCachedAndFiltered(t *testing.T) {
 	var hits atomic.Int32
+	release := make(chan struct{})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		<-release
 		if r.URL.Path == "/readyz" {
 			w.WriteHeader(503)
 		}
@@ -20,8 +23,32 @@ func TestServiceEndpointsCachedAndFiltered(t *testing.T) {
 	}))
 	defer s.Close()
 	setup(t, s.URL)
-	a := fetchService(settings.Load())
-	fetchService(settings.Load())
+	cfg := settings.Load()
+	// A slow engine used to hold management calls open. First load should
+	// complete while every service request is still blocked.
+	got := make(chan map[string]any, 1)
+	go func() { got <- serviceSnapshot(cfg) }()
+	select {
+	case a := <-got:
+		if a != nil || serviceSnapshot(cfg) != nil {
+			close(release)
+			t.Fatal("first load should return no snapshot yet")
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		t.Fatal("management call waited for the engine")
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	var a map[string]any
+	for a == nil && time.Now().Before(deadline) {
+		a = serviceSnapshot(cfg)
+		time.Sleep(time.Millisecond)
+	}
+	if a == nil {
+		t.Fatal("no completed snapshot")
+	}
+	serviceSnapshot(cfg)
 	if hits.Load() != 5 {
 		t.Fatalf("expected one read of each endpoint, got %d", hits.Load())
 	}

@@ -106,6 +106,10 @@ function draw(history){const svg=$('chart');svg.replaceChildren();const has=hist
 async function loadService(credential, epoch) {
   try {
     const res = await authenticatedFetch('/v0/management/plugins/cpa-headroom/service-stats', 10000, credential, epoch);
+    if (res.status === 202) {
+      $('service-version').textContent = 'Loading service stats…';
+      return;
+    }
     if (!res.ok) throw Error('Service stats unavailable');
     const next = await res.json();
     if (epoch !== authEpoch || currentKey() !== credential) return;
