@@ -32,7 +32,7 @@ jobs:
           (cd dist && sha256sum -c checksums.txt)
       - name: Test the packaged binary on stock native CPA
         run: |
-          sh scripts/test-dependencies.sh "$RUNNER_TEMP/cpa-fixtures"
+          python3 scripts/fetch-test-dependencies.py linux/amd64 "$RUNNER_TEMP/cpa-fixtures"
           unzip -p dist/cpa-headroom_*.zip cpa-headroom.so > "$RUNNER_TEMP/cpa-fixtures/cpa-headroom.so"
           CPA_TEST_HOST="$RUNNER_TEMP/cpa-fixtures/cli-proxy-api" \
           CPA_TEST_COMBO_ARTIFACT="$RUNNER_TEMP/cpa-fixtures/cpa-combo-access-v0.1.13.so" \

@@ -6,7 +6,7 @@ For example, with `Opus → Codex → backup`, the inbound `Opus` request is com
 
 ## Install
 
-The release supports **native Linux x86-64 (amd64), glibc 2.28+, CLIProxyAPI v8.1.13**. A separate Headroom service with `/v1/compress` and `lossy_inline` support is required. The release does not bundle or run that service. Combo Access is optional.
+Native packages are tested with **CLIProxyAPI v8.1.13**. Check the [release assets](https://github.com/kazimshah39/cpa-headroom/releases/latest) for your OS and architecture. Linux release builds target glibc 2.28+. A separate Headroom service with `/v1/compress` and `lossy_inline` support is required. The release does not bundle or run that service. Combo Access is optional.
 
 ### Plugin Store
 
@@ -23,7 +23,15 @@ In Oh My CPA, add that URL under **Settings → Plugins → Plugin Store**. Use 
 
 ### Manual install
 
-Download the Linux amd64 archive and `checksums.txt` from [GitHub Releases](https://github.com/kazimshah39/cpa-headroom/releases). In the download directory run `sha256sum -c checksums.txt`. Extract `cpa-headroom.so`, then install it under CPA's configured `plugins/linux/amd64/` directory as `cpa-headroom-v<release-version>.so`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice.
+Download the ZIP for your OS and CPU and `checksums.txt` from [GitHub Releases](https://github.com/kazimshah39/cpa-headroom/releases). Verify the ZIP's SHA-256 against its line in `checksums.txt`.
+
+| OS in the ZIP name | Library | CPU labels |
+| --- | --- | --- |
+| `linux` | `cpa-headroom.so` | `amd64` (x86-64), `arm64` (AArch64) |
+| `darwin` (macOS) | `cpa-headroom.dylib` | `amd64` (Intel), `arm64` (Apple silicon) |
+| `windows` | `cpa-headroom.dll` | `amd64` (x86-64), `arm64` |
+
+Extract the library and put it under CPA's configured `plugins/<os>/<arch>/` directory as `cpa-headroom-v<release-version>.<extension>`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice.
 
 ## Configure
 
@@ -54,7 +62,7 @@ Compression can change wording. Disable this plugin for workflows that require e
 
 ## Build and test
 
-Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. No `references/` checkout is needed.
+Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. The release workflow builds and tests the ZIPs on matching native GitHub runners. The Intel Mac build uses the isolated Go TLS-slot workaround documented by [CPA Codex Weight Balancer](https://github.com/duanzhenyu/cpa-codex-weight-balancer/tree/v0.7.2/scripts). No `references/` checkout is needed.
 
 ```sh
 go test -race ./...
@@ -62,7 +70,7 @@ go vet ./...
 node tests/dashboard_auth.js
 sh scripts/build.sh
 (cd dist && sha256sum -c checksums.txt)
-sh scripts/test-dependencies.sh /tmp/cpa-headroom-fixtures
+python3 scripts/fetch-test-dependencies.py linux/amd64 /tmp/cpa-headroom-fixtures
 CPA_TEST_HOST=/tmp/cpa-headroom-fixtures/cli-proxy-api \
 CPA_TEST_COMBO_ARTIFACT=/tmp/cpa-headroom-fixtures/cpa-combo-access-v0.1.13.so \
 python3 tests/integration.py

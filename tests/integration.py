@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = 'cpa-headroom'
 VERSION = re.search(r'(?m)^\s*version\s*=\s*"([0-9.]+)"', (ROOT / 'plugin.go').read_text())[1]
 COMBO = 'cpa-combo-access'
+LIB_EXT = {'linux': 'so', 'darwin': 'dylib', 'windows': 'dll'}
 RESOURCE = f'/v0/resource/plugins/{PLUGIN}/stats'
 MANAGEMENT = f'/v0/management/plugins/{PLUGIN}'
 ORIGINAL = 'Synthetic long tool report. ' * 100
@@ -77,6 +78,8 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
     alias, cid = 'trim-combo', '1' * 32
     scope = hashlib.sha256(('cli-proxy-api:caller-scope:v1\0' + client).encode()).hexdigest()
     platform = os.environ.get('CPA_TEST_PLATFORM', 'linux/amd64')
+    extension = LIB_EXT[platform.split('/')[0]]
+    installed_library = f'{PLUGIN}-v{VERSION}.{extension}'
     plugins = tmp / 'plugins' / platform
     plugins.mkdir(parents=True)
     (tmp / 'auths').mkdir()
@@ -174,7 +177,7 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
         assert request(route, method='POST')[0] in (401, 403)
         code, raw = request(route, admin, method='POST', timeout=75)
         result = json.loads(raw)
-        expected = plugins / f'{PLUGIN}-v{VERSION}.so'
+        expected = plugins / installed_library
         assert code == 200 and result['status'] == 'installed' and result['version'] == VERSION, result
         assert Path(result['path']) == expected and expected.is_file(), result
         if checksum := os.environ.get('CPA_TEST_LIBRARY_SHA256'):
@@ -222,8 +225,12 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 raise
             finally:
                 p.terminate()
-                p.wait(timeout=10)
-                if store_source and cycle == 0 and (plugins / f'{PLUGIN}-v{VERSION}.so').is_file():
+                try:
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait(timeout=5)
+                if store_source and cycle == 0 and (plugins / installed_library).is_file():
                     # Change only the test instance; keep the store-installed library.
                     config['plugins']['configs'][PLUGIN] = {'enabled': True, 'priority': 10,
                         'endpoint': mock + '/v1/compress', 'stats_path': str(stats)}
