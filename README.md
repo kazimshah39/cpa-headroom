@@ -28,10 +28,10 @@ Download the ZIP for your OS and CPU and `checksums.txt` from [GitHub Releases](
 | OS in the ZIP name | Library | CPU labels |
 | --- | --- | --- |
 | `linux` | `cpa-headroom.so` | `amd64` (x86-64), `arm64` (AArch64) |
-| `darwin` (macOS) | `cpa-headroom.dylib` | `amd64` (Intel), `arm64` (Apple silicon) |
+| `darwin` (macOS) | `cpa-headroom.dylib` | `arm64` (Apple silicon) |
 | `windows` | `cpa-headroom.dll` | `amd64` (x86-64), `arm64` |
 
-Extract the library and put it under CPA's configured `plugins/<os>/<arch>/` directory as `cpa-headroom-v<release-version>.<extension>`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice.
+Extract the library and put it under CPA's configured `plugins/<os>/<arch>/` directory as `cpa-headroom-v<release-version>.<extension>`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice. On macOS, restart CPA to install, update, or disable the plugin. Do not load the Apple silicon build in an Intel CPA process using Rosetta.
 
 ## Configure
 
@@ -62,7 +62,7 @@ Compression can change wording. Disable this plugin for workflows that require e
 
 ## Build and test
 
-Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. The release workflow builds and tests the ZIPs on matching native GitHub runners. The Intel Mac build uses the isolated Go TLS-slot workaround documented by [CPA Codex Weight Balancer](https://github.com/duanzhenyu/cpa-codex-weight-balancer/tree/v0.7.2/scripts). No `references/` checkout is needed.
+Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. The release workflow builds and tests the ZIPs on matching native GitHub runners. Intel macOS is not supported: the native test with Combo Access hit a shared Go runtime slot and crashed the host. No `references/` checkout is needed.
 
 ```sh
 go test -race ./...

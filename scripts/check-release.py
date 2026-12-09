@@ -19,9 +19,10 @@ def main():
     args = p.parse_args()
     base = args.directory
     archives = {f'cpa-headroom_{VERSION}_{os_name}_{arch}.zip': ext
-                for os_name, ext in EXT.items() for arch in ('amd64', 'arm64')}
+                for os_name, ext in EXT.items()
+                for arch in (('arm64',) if os_name == 'darwin' else ('amd64', 'arm64'))}
     if {path.name for path in base.glob('*.zip')} != archives.keys():
-        raise ValueError('Expected exactly six current-version platform archives')
+        raise ValueError('Expected exactly five current-version platform archives')
     sums = []
     for name, ext in sorted(archives.items()):
         archive = base / name
@@ -43,7 +44,7 @@ def main():
         checksums.write_text(manifest, encoding='ascii', newline='\n')
     elif checksums.read_text(encoding='ascii') != manifest:
         raise ValueError('Incorrect checksums.txt')
-    print(f'Verified all six v{VERSION} archives and checksums.txt')
+    print(f'Verified all five v{VERSION} archives and checksums.txt')
 
 
 if __name__ == '__main__':

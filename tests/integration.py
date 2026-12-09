@@ -219,6 +219,16 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 assert status == 200 and totals['attempts'] == 5 and totals['failures'] == 1, totals
                 assert ORIGINAL.encode() not in stats_body and TRIMMED.encode() not in stats_body
                 assert request(MANAGEMENT + '/service-stats', admin)[0] == 200
+                # Python terminates Windows children without a graceful shutdown.
+                # Check the periodic writer has actually persisted the final totals
+                # before testing that a new CPA process reads them back.
+                for _ in range(50):
+                    saved = json.loads(stats.read_text())['totals']
+                    if saved['attempts'] == 5 and saved['failures'] == 1:
+                        break
+                    time.sleep(.1)
+                else:
+                    raise AssertionError('Final plugin statistics were not saved')
             except Exception:
                 lines = log.read_text().splitlines()
                 print('\n'.join(lines[:35] + lines[-25:]))

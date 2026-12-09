@@ -7,7 +7,10 @@ if [ -z "$repo" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
 fi
 metadata=
 if [ -n "$repo" ]; then metadata="$metadata -X main.repository=$repo"; fi
-case "$(go env GOOS)" in
+GOOS=$(go env GOOS)
+GOARCH=$(go env GOARCH)
+export GOOS GOARCH
+case "$GOOS" in
   linux) ext=so;;
   darwin) ext=dylib;;
   windows) ext=dll;;

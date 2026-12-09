@@ -2,14 +2,13 @@
 from pathlib import Path
 import hashlib
 import os
-import platform
 import re
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
 version = re.search(r'(?m)^\s*version\s*=\s*"([0-9.]+)"', (root / 'plugin.go').read_text()).group(1)
-goos = os.environ.get('GOOS') or {'Linux': 'linux', 'Darwin': 'darwin', 'Windows': 'windows'}[platform.system()]
-goarch = os.environ.get('GOARCH') or {'x86_64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64', 'AMD64': 'amd64'}[platform.machine()]
+goos = os.environ['GOOS']
+goarch = os.environ['GOARCH']
 extension = {'linux': 'so', 'darwin': 'dylib', 'windows': 'dll'}[goos]
 library = root / 'dist' / f'cpa-headroom.{extension}'
 archive = root / 'dist' / f'cpa-headroom_{version}_{goos}_{goarch}.zip'
