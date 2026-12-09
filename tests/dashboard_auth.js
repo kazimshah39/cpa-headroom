@@ -12,7 +12,8 @@ const agent = 'test-browser';
 
 function encode(version, page, overrides) {
   const url = new URL(page);
-  const mask = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + (version === 2 ? 'v2|' + url.host : url.host + '|' + agent));
+  // Management Center v1.29.5: v2 is host-bound; legacy v1 also used the user agent.
+  const mask = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + url.host + (version === 1 ? '|' + agent : ''));
   const data = new TextEncoder().encode(JSON.stringify({state: {managementKey: key, rememberPassword: true, apiBase: url.origin, ...overrides}}));
   return `enc::v${version}::` + btoa(String.fromCharCode(...data.map((byte, i) => byte ^ mask[i % mask.length])));
 }
@@ -41,8 +42,8 @@ function page(href, storage = {}, status = 200) {
 }
 
 (async () => {
-  for (const version of [1, 2]) {
-    const storage = {isLoggedIn: 'true', 'cli-proxy-auth': encode(version, nativeURL)};
+  {
+    const storage = {isLoggedIn: 'true', 'cli-proxy-auth': encode(2, nativeURL)};
     const native = page(nativeURL, storage);
     await native.flush();
     assert.equal(native.requests.length, 2);
@@ -53,8 +54,9 @@ function page(href, storage = {}, status = 200) {
     assert.equal(native.node('dashboard').hidden, true);
     assert.equal(native.node('login').hidden, false);
   }
-  for (const overrides of [{apiBase: 'https://wrong-origin.example'}, {rememberPassword: false}]) {
-    const native = page(nativeURL, {isLoggedIn: 'true', 'cli-proxy-auth': encode(2, nativeURL, overrides)});
+  for (const saved of [encode(1, nativeURL), encode(2, nativeURL, {apiBase: 'https://wrong-origin.example'}),
+                       encode(2, nativeURL, {rememberPassword: false})]) {
+    const native = page(nativeURL, {isLoggedIn: 'true', 'cli-proxy-auth': saved});
     assert.equal(native.requests.length, 0);
     assert.equal(native.node('login').hidden, false);
     native.node('management-key').value = 'manual-test-key';

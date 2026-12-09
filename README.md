@@ -72,4 +72,4 @@ The tests use temporary settings, fresh test keys, and loopback mock services. T
 
 ## License and credits
 
-MIT. See [LICENSE](LICENSE) for the retained copyright notices. This standalone plugin incorporates MIT-licensed code from [cliproxyapi-headroom](https://github.com/frankyw/cliproxyapi-headroom). It uses the [Headroom service](https://github.com/headroomlabs-ai/headroom) compression contract and the [CLIProxyAPI plugin ABI](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.13).
+MIT. See [LICENSE](LICENSE) for the retained copyright notices. This standalone plugin incorporates MIT-licensed code from [cliproxyapi-headroom](https://github.com/frankyw/cliproxyapi-headroom). It uses the [Headroom service](https://github.com/headroomlabs-ai/headroom) compression contract and the [CLIProxyAPI plugin ABI](https://github.com/router-for-me/CLIProxyAPI/tree/v8.1.13). The [licenses](licenses/) directory and release archives include the notices for Go and YAML v3.

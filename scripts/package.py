@@ -14,11 +14,13 @@ extension = {'linux': 'so', 'darwin': 'dylib', 'windows': 'dll'}[goos]
 library = root / 'dist' / f'cpa-headroom.{extension}'
 archive = root / 'dist' / f'cpa-headroom_{version}_{goos}_{goarch}.zip'
 assert library.is_file(), library
+notices = ['LICENSE', 'licenses/Apache-2.0', 'licenses/Go-LICENSE', 'licenses/go-yaml-LICENSE', 'licenses/go-yaml-NOTICE']
 with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
     z.write(library, library.name)
-    z.write(root / 'LICENSE', 'LICENSE')
+    for notice in notices:
+        z.write(root / notice, notice)
 with zipfile.ZipFile(archive) as z:
-    assert z.namelist() == [library.name, 'LICENSE']
+    assert z.namelist() == [library.name, *notices]
     assert z.testzip() is None
 with archive.open('rb') as f:
     digest = hashlib.file_digest(f, 'sha256').hexdigest()

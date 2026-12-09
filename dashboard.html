@@ -28,10 +28,10 @@ function nativeSessionKey() {
   try {
     if (localStorage.getItem('isLoggedIn') !== 'true') return '';
     const raw = localStorage.getItem('cli-proxy-auth');
-    const v2 = raw?.startsWith('enc::v2::'), v1 = raw?.startsWith('enc::v1::');
-    if (!v2 && !v1) return '';
-    const salt = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' +
-      (v2 ? 'v2|' + pageURL.host : pageURL.host + '|' + navigator.userAgent));
+    // Management Center retires pre-v2 saved logins. Decode its current
+    // obfuscation without modifying browser storage.
+    if (!raw?.startsWith('enc::v2::')) return '';
+    const salt = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' + pageURL.host);
     const decoded = new TextDecoder().decode(Uint8Array.from(atob(raw.slice(9)),
       (char, i) => char.charCodeAt(0) ^ salt[i % salt.length]));
     const session = JSON.parse(decoded)?.state;
