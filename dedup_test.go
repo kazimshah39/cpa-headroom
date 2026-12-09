@@ -23,7 +23,7 @@ func TestMatchedInternalDispatchOnly(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": payload.Messages})
 	}))
 	defer service.Close()
-	cfg := &runtimeConfig{config: config{Endpoint: service.URL, MinChars: 4, CompressUserMessages: true}, client: service.Client()}
+	cfg := &runtimeConfig{config: config{Endpoint: service.URL, MinChars: 4, CompressUserMessages: true}, client: service.Client(), recent: &recentBodies{}}
 	outer := interceptRequest{TraceID: "trace-A", SourceFormat: "openai", Body: []byte(`{"model":"combo","messages":[{"role":"user","content":"original conversation was long"}]}`)}
 	compressed, err := intercept(outer, cfg)
 	if err != nil || len(compressed) == 0 || calls.Load() != 1 {
@@ -52,6 +52,32 @@ func TestMatchedInternalDispatchOnly(t *testing.T) {
 	}
 	if calls.Load() != 4 {
 		t.Fatalf("unmatched and direct requests must run normally: calls=%d", calls.Load())
+	}
+}
+
+func TestFailOpenFingerprintSurvivesUnchangedReconfigure(t *testing.T) {
+	var calls atomic.Int32
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer service.Close()
+	setup(t, service.URL)
+	outer := interceptRequest{TraceID: "reconfigure-trace", SourceFormat: "openai", Model: "combo",
+		Body: []byte(`{"model":"combo","messages":[{"role":"user","content":"the compressor will be unavailable"}]}`)}
+	if body, err := intercept(outer, settings.Load()); body != nil || err == nil || calls.Load() != 1 {
+		t.Fatalf("outer fail-open: body=%s err=%v calls=%d", body, err, calls.Load())
+	}
+	nested := outer
+	nested.Metadata = map[string]any{"source": internalSource}
+	nested.Body = []byte(`{"model":"backup","messages":[{"role":"user","content":"the compressor will be unavailable"}]}`)
+	setup(t, service.URL)
+	if body, err := intercept(nested, settings.Load()); body != nil || err != nil || calls.Load() != 1 {
+		t.Fatalf("callback after unchanged settings: body=%s err=%v calls=%d", body, err, calls.Load())
+	}
+	setupConfig(t, service.URL, "target_ratio: 0.25\n")
+	if _, err := intercept(nested, settings.Load()); err == nil || calls.Load() != 2 {
+		t.Fatalf("callback after changed settings: err=%v calls=%d", err, calls.Load())
 	}
 }
 

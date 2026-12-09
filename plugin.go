@@ -12,6 +12,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -41,10 +42,11 @@ type runtimeConfig struct {
 	client  *http.Client
 	stats   *statsStore
 	service *serviceCache
-	recent  recentBodies
+	recent  *recentBodies
 }
 
 var settings atomic.Pointer[runtimeConfig]
+var configureMu sync.Mutex
 
 type interceptRequest struct {
 	Body         []byte
@@ -82,11 +84,19 @@ func configure(raw []byte) error {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	configureMu.Lock()
+	defer configureMu.Unlock()
 	store, err := configureStats(cfg.StatsPath)
 	if err != nil {
 		return err
 	}
-	settings.Store(&runtimeConfig{config: cfg, client: &http.Client{Timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, stats: store, service: &serviceCache{}})
+	recent := &recentBodies{}
+	if current := settings.Load(); current != nil && current.config == cfg {
+		// CPA may reconfigure a plugin with unchanged settings while a combo
+		// is in flight. Its later candidates still reuse the first pass.
+		recent = current.recent
+	}
+	settings.Store(&runtimeConfig{config: cfg, client: &http.Client{Timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, stats: store, service: &serviceCache{}, recent: recent})
 	return nil
 }
 func handleMethod(method string, raw []byte) ([]byte, error) {

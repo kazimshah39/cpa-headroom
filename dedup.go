@@ -93,13 +93,13 @@ func (req interceptRequest) isInternal() bool {
 
 func intercept(req interceptRequest, cfg *runtimeConfig) ([]byte, error) {
 	key, tracked := req.recentKey()
-	if cfg != nil && tracked && req.isInternal() {
+	if cfg != nil && cfg.recent != nil && tracked && req.isInternal() {
 		if sum, ok := bodyFingerprint(req.Body); ok && cfg.recent.matches(key, sum, time.Now()) {
 			return nil, nil
 		}
 	}
 	body, err := compressBody(req, cfg)
-	if cfg != nil && tracked && !req.isInternal() {
+	if cfg != nil && cfg.recent != nil && tracked && !req.isInternal() {
 		forwarded := body
 		if err != nil || len(body) == 0 {
 			forwarded = req.Body
