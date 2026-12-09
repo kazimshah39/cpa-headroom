@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Headroom</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8fa;--panel:#fff;--text:#182230;--muted:#667085;--line:#e4e7ec;--green:#087e68;--soft:#e8f6f0;--blue:#5671dd;--bad:#c34848;--shadow:0 2px 8px #10182804}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1320px;margin:auto;padding:28px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}h1{font-size:26px;letter-spacing:-.8px;line-height:1.2;margin:5px 0 8px}h2{font-size:15px;margin:0;letter-spacing:-.15px}p{margin:0;color:var(--muted)}.eyebrow{font-size:11px;font-weight:750;letter-spacing:1.5px;color:var(--green)}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}button,select,input{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:8px 12px}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--green)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #86b9ee}.badge{font-size:12px;padding:5px 10px;border-radius:20px;color:var(--green);background:var(--soft)}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0 18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}.card{padding:20px}.label{font-size:12px;font-weight:600;color:var(--muted)}.number{font-size:32px;line-height:1.25;letter-spacing:-1px;font-weight:650;margin:12px 0 7px;font-variant-numeric:tabular-nums}.foot{font-size:12px;color:var(--muted)}.chart-panel{padding:22px;margin-bottom:18px}.legend{font-size:12px;color:var(--muted);display:flex;gap:16px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--green)}.dot.before{background:#c6d1e3}.chart{height:230px;width:100%;margin-top:18px;display:block}.chart text{fill:var(--muted);font:11px system-ui}.chart line{stroke:var(--line)}.split{display:grid;grid-template-columns:1.4fr 1fr;gap:18px;margin-bottom:18px}.section-title{padding:20px 20px 12px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}th{font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);font-weight:650;padding:10px 20px;border-bottom:1px solid var(--line)}td{padding:13px 20px;border-bottom:1px solid var(--line);font-size:13px}tr:last-child td{border-bottom:0}.empty{text-align:center;padding:40px 20px;color:var(--muted)}.health{padding:20px}.health .row{padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.health .row:last-child{border:0}.status{color:var(--green);font-weight:600}.warning{color:var(--bad)}.notice{padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:16px 0;color:var(--bad)}footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:18px}.login{max-width:480px;margin:30px auto;padding:28px}.login input{width:100%;margin:16px 0 12px}.login button{background:var(--green);color:white;border:0}.login h2{font-size:20px;margin-bottom:10px}[hidden]{display:none!important}.pill{font-size:11px;border-radius:5px;padding:3px 6px;background:var(--soft);color:var(--green)}.pill.fallback{background:#fff0ef;color:#a83b3b}.pill.skipped,.pill.unchanged{background:var(--bg);color:var(--muted)}@media(prefers-color-scheme:dark){:root{--bg:#11151c;--panel:#191f29;--text:#e5e9f0;--muted:#9ba8ba;--line:#2b3443;--green:#65cfaf;--soft:#153d35}}@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}@media(max-width:520px){main{padding:16px}.cards{gap:8px}.card{padding:14px}.number{font-size:26px}.chart-panel{padding:14px}td,th{padding:10px 12px}}
+</style></head><body><main>
+<header><div><div class="eyebrow">CPA · REQUEST COMPRESSION</div><h1>Headroom</h1><p>Compression savings from requests handled by this plugin.</p></div><div class="controls"><span id="live" class="badge">Connecting…</span><select id="range" aria-label="Time range"><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All time</option></select><button id="refresh">Refresh</button><button id="export" disabled>Export</button></div></header>
+<div id="notice" class="notice" role="status" hidden></div>
+<form id="login" class="panel login" hidden><h2>Connect to the manager</h2><p>Sign in to Management Center with “Remember password” to reuse your login. If you opened this page directly without a saved login, enter the management key here.</p><input id="management-key" type="password" autocomplete="current-password" aria-label="Manager credential" required><button type="submit">Connect</button></form>
+<section id="dashboard" hidden>
+<div class="cards"><div class="panel card"><div class="label">Tokens saved</div><div id="saved" class="number">0</div><div id="reduction" class="foot">Awaiting compression</div></div><div class="panel card"><div class="label">Requests compressed</div><div id="compressed" class="number">0</div><div id="request-detail" class="foot">0 requests inspected</div></div><div class="panel card"><div class="label">Selected text removed</div><div id="bytes" class="number">0 B</div><div id="byte-detail" class="foot">From accepted compressions</div></div><div class="panel card"><div class="label">Average compression time</div><div id="latency" class="number">—</div><div id="latency-detail" class="foot">Headroom round trip</div></div></div>
+<div class="panel chart-panel"><div class="row"><div><h2>Selected-text tokens over time</h2><p class="foot" id="chart-caption">Hourly totals · UTC</p></div><div class="legend"><span><i class="dot before"></i>Before</span><span><i class="dot"></i>After</span></div></div><svg id="chart" class="chart" role="img" aria-label="Selected-text tokens before and after compression over time"></svg><div id="chart-empty" class="empty" hidden>No compression yet. Eligible text will appear here automatically.</div></div>
+<div class="split"><div class="panel"><div class="section-title"><h2>Savings by model</h2><p class="foot">Lifetime totals since collection began</p></div><div class="table-wrap"><table><thead><tr><th>Model</th><th>Compressed</th><th>Tokens saved</th><th>Reduction</th></tr></thead><tbody id="models"></tbody></table></div></div><div class="panel health"><h2>Compression health</h2><div class="row"><span>Last compression attempt</span><span id="health" class="status">No attempts yet</span></div><div class="row"><span>Fallbacks to original request</span><strong id="failures">0</strong></div><div class="row"><span>No eligible text</span><strong id="skipped">0</strong></div><div class="row"><span>Headroom returned no reduction</span><strong id="unchanged">0</strong></div><div class="row"><span>History storage</span><span id="storage">Checking…</span></div><p class="foot" style="margin-top:14px">Failures leave the original request intact. Health reflects observed requests, not a continuous availability probe.</p></div></div>
+<div class="panel"><div class="section-title"><h2>Recent activity</h2><p class="foot">Latest 100 requests · no prompt or tool content stored</p></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Tokens saved</th><th>Duration</th></tr></thead><tbody id="recent"></tbody></table></div></div>
+<div class="panel chart-panel" style="margin-top:18px"><div class="row"><div><h2>Headroom service</h2><p class="foot">All Headroom traffic · separate from the CPA-only figures above</p></div><span class="badge" id="service-version">Checking service…</span></div><div id="service-status" class="controls" style="margin:16px 0"></div><div id="service-summary" class="cards"></div><h2>Durable savings history</h2><p class="foot">Latest 30 daily buckets · Headroom totals across all clients</p><svg id="service-chart" class="chart" role="img" aria-label="Daily tokens saved across the Headroom service"></svg><div id="service-empty" class="empty" hidden>No durable history is available.</div><details style="margin-top:12px"><summary>Endpoint details</summary><div id="service-details" class="table-wrap"></div></details><p class="foot" id="service-updated"></p></div><footer><span id="since"></span><span id="updated"></span></footer><p class="foot" style="margin-top:12px">Tokens are Headroom estimates for eligible text accepted by this plugin, not provider billing. Savings are recorded before provider execution. Historical data starts with this plugin version; earlier Headroom traffic is excluded.</p>
+</section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString(),short=n=>new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(n||0),pct=(a,b)=>b?((a/b)*100).toFixed(1)+'%':'—';
+const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?(n/1024).toFixed(1)+' KB':fmt(n)+' B';
+let data=null,busy=false,serviceData=null;
+const pageURL = new URL(location.href); // Oh My CPA hosts this resource under its own base path.
+const ohMyCPA = pageURL.pathname.endsWith('/api/v1/plugin-host/v0/resource/plugins/cpa-headroom/stats');
+let manualKey = '', authEpoch = 0;
+let blockedSession = '';
+
+function nativeSessionKey() {
+  if (ohMyCPA) return '';
+  try {
+    if (localStorage.getItem('isLoggedIn') !== 'true') return '';
+    const raw = localStorage.getItem('cli-proxy-auth');
+    const v2 = raw?.startsWith('enc::v2::'), v1 = raw?.startsWith('enc::v1::');
+    if (!v2 && !v1) return '';
+    const salt = new TextEncoder().encode('cli-proxy-api-webui::secure-storage|' +
+      (v2 ? 'v2|' + pageURL.host : pageURL.host + '|' + navigator.userAgent));
+    const decoded = new TextDecoder().decode(Uint8Array.from(atob(raw.slice(9)),
+      (char, i) => char.charCodeAt(0) ^ salt[i % salt.length]));
+    const session = JSON.parse(decoded)?.state;
+    if (session?.rememberPassword !== true || typeof session.apiBase !== 'string' ||
+        new URL(session.apiBase).origin !== pageURL.origin || typeof session.managementKey !== 'string') return '';
+    return session.managementKey.trim();
+  } catch { return ''; }
+}
+
+function currentKey() {
+  if (ohMyCPA) return '';
+  const saved = nativeSessionKey();
+  return manualKey || (saved !== blockedSession ? saved : '');
+}
+
+function showLogin() {
+  authEpoch++;
+  manualKey = '';
+  data = serviceData = null;
+  $('dashboard').hidden = true;
+  $('export').disabled = true;
+  $('login').hidden = ohMyCPA;
+  $('live').textContent = 'Authentication required';
+}
+
+async function authenticatedFetch(path, timeout, credential, epoch) {
+  const res = await fetch(path, { cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+    // The Oh My CPA proxy supplies its own CPA credential to the upstream.
+    headers: ohMyCPA ? {} : { Authorization: 'Bearer ' + credential }, signal: AbortSignal.timeout(timeout) });
+  if (epoch !== authEpoch || currentKey() !== credential) throw Error('The dashboard session changed.');
+  if (res.status === 401 || res.status === 403) {
+    if (!ohMyCPA && credential === nativeSessionKey()) blockedSession = credential;
+    showLogin();
+    throw Error(ohMyCPA ? 'Sign in to Oh My CPA again, then reopen Headroom.' : 'Management access was rejected. Sign in again or enter your management key.');
+  }
+  return res;
+}
+
+function notice(text){$('notice').textContent=text;$('notice').hidden=!text}
+async function load() {
+  if (busy) return;
+  const credential = currentKey();
+  if (!ohMyCPA && !credential) return showLogin();
+  const epoch = authEpoch;
+  busy = true;
+  try {
+    const res = await authenticatedFetch('/v0/management/plugins/cpa-headroom/stats', 15000, credential, epoch);
+    if (!res.ok) throw Error('Statistics are temporarily unavailable (HTTP ' + res.status + ').');
+    const next = await res.json();
+    if (epoch !== authEpoch || currentKey() !== credential) return;
+    data = next;
+    $('login').hidden = true;
+    $('dashboard').hidden = false;
+    $('export').disabled = false;
+    notice(data.persistence.error || '');
+    $('live').textContent = 'Live · every 10s';
+    render();
+    await loadService(credential, epoch);
+  } catch (e) {
+    notice(e.name === 'TimeoutError' ? 'Statistics request timed out. Retrying shortly.' : e.message);
+    if (!$('dashboard').hidden) $('live').textContent = 'Connection interrupted';
+  } finally { busy = false; }
+}
+function sumCounts(list){const out={};for(const x of list)for(const [k,v]of Object.entries(x))out[k]=(out[k]||0)+v;return out}
+function selectedHistory(){const hours=$('range').value==='all'?720:Number($('range').value);const cutoff=new Date(Date.now()-hours*3600000);cutoff.setUTCMinutes(0,0,0);return data.history.filter(x=>new Date(x.at)>=cutoff)}
+function cell(row,value,cls){const td=document.createElement('td');if(cls){const span=document.createElement('span');span.className=cls;span.textContent=value;td.append(span)}else td.textContent=value;row.append(td)}
+function empty(tbody,message,columns){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=columns;td.className='empty';td.textContent=message;tr.append(td);tbody.append(tr)}
+function render(){const history=selectedHistory(),t=$('range').value==='all'?data.totals:sumCounts(history.map(x=>x.counts));const saved=(t.tokens_before||0)-(t.tokens_after||0);$('saved').textContent=short(saved);$('saved').title=fmt(saved);$('reduction').textContent=pct(saved,t.tokens_before)+' reduction · '+fmt(t.token_samples)+' measured '+(t.token_samples===1?'request':'requests');$('compressed').textContent=fmt(t.compressed);$('request-detail').textContent=fmt(t.requests)+' inspected · '+pct(t.compressed,t.attempts)+' of attempts';$('bytes').textContent=bytes((t.bytes_before||0)-(t.bytes_after||0));$('byte-detail').textContent=bytes(t.bytes_before||0)+' before → '+bytes(t.bytes_after||0)+' after';$('latency').textContent=t.attempts?(t.latency_ms/t.attempts).toFixed(0)+' ms':'—';$('latency-detail').textContent=fmt(t.attempts)+' compression '+(t.attempts===1?'attempt':'attempts');$('failures').textContent=fmt(t.failures);$('skipped').textContent=fmt(t.skipped);$('unchanged').textContent=fmt(t.unchanged);const last=data.last_attempt||[...data.recent].reverse().find(e=>e.status!=='skipped');$('health').textContent=last?(last.status==='fallback'?'Fallback observed':'Responding'):'No attempts yet';$('health').className=last?.status==='fallback'?'warning':'status';$('health').title=last?.reason||last?.at||'';$('storage').textContent=data.persistence.error?'Save failed':data.persistence.enabled?'Persistent · 90-day history':'Memory only';$('storage').className=data.persistence.error?'warning':'status';$('since').textContent='Collecting since '+new Date(data.started_at).toLocaleString();$('updated').textContent='Updated '+new Date().toLocaleTimeString();$('chart-caption').textContent=($('range').value==='all'?'Last 30 days':'Selected period')+' · hourly totals, UTC';
+const models=$('models');models.replaceChildren();const entries=Object.entries(data.models).sort((a,b)=>(b[1].tokens_before-b[1].tokens_after)-(a[1].tokens_before-a[1].tokens_after));for(const [model,c]of entries){const tr=document.createElement('tr');cell(tr,model);cell(tr,fmt(c.compressed));cell(tr,fmt(c.tokens_before-c.tokens_after));cell(tr,pct(c.tokens_before-c.tokens_after,c.tokens_before));models.append(tr)}if(!entries.length)empty(models,'Models will appear as requests arrive.',4);
+const recent=$('recent');recent.replaceChildren();for(const e of [...data.recent].reverse()){const tr=document.createElement('tr');cell(tr,new Date(e.at).toLocaleTimeString());cell(tr,e.model);cell(tr,e.status,'pill '+e.status);cell(tr,e.token_known?fmt(e.tokens_before-e.tokens_after):'—');cell(tr,e.status==='skipped'?'—':e.latency_ms.toFixed(0)+' ms');tr.title=e.reason||'';recent.append(tr)}if(!data.recent.length)empty(recent,'Waiting for the first request.',5);draw(history)}
+function draw(history){const svg=$('chart');svg.replaceChildren();const has=history.some(x=>x.counts.tokens_before>0);svg.toggleAttribute('hidden',!has);$('chart-empty').hidden=has;if(!has)return;const ns='http://www.w3.org/2000/svg',w=Math.max(svg.clientWidth,300),h=230,left=50,right=16,top=16,bottom=35;svg.setAttribute('viewBox',`0 0 ${w} ${h}`);const max=Math.max(...history.map(x=>x.counts.tokens_before),1),start=new Date(history[0].at).getTime(),end=Math.max(new Date(history[history.length-1].at).getTime(),start+3600000);function add(tag,attrs,text){const el=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el}for(let i=0;i<4;i++){const y=top+(h-top-bottom)*i/3;add('line',{x1:left,y1:y,x2:w-right,y2:y});add('text',{x:left-8,y:y+4,'text-anchor':'end'},short(max*(1-i/3)))}const width=Math.min(28,(w-left-right)/Math.max(history.length*2.6,4));for(const p of history){const x=left+8+(new Date(p.at).getTime()-start)/(end-start)*(w-left-right-30);for(const[k,color,offset]of [['tokens_before','#c6d1e3',0],['tokens_after','var(--green)',width]]){const bh=(p.counts[k]/max)*(h-top-bottom),el=add('rect',{x:x+offset,y:h-bottom-bh,width:width-1,height:Math.max(bh,1),rx:2,fill:color});const title=document.createElementNS(ns,'title');title.textContent=p.at+' · '+k.replace('_',' ')+': '+fmt(p.counts[k]);el.append(title)}}add('text',{x:left,y:h-8},new Date(start).toISOString().slice(5,16).replace('T',' ')+' UTC');add('text',{x:w-right,y:h-8,'text-anchor':'end'},new Date(end).toISOString().slice(5,16).replace('T',' ')+' UTC')}
+async function loadService(credential, epoch) {
+  try {
+    const res = await authenticatedFetch('/v0/management/plugins/cpa-headroom/service-stats', 10000, credential, epoch);
+    if (!res.ok) throw Error('Service stats unavailable');
+    const next = await res.json();
+    if (epoch !== authEpoch || currentKey() !== credential) return;
+    serviceData = next;
+    renderService();
+  } catch (e) {
+    if (epoch === authEpoch) $('service-version').textContent = 'Service stats unavailable';
+    else if ($('dashboard').hidden) notice(e.message);
+  }
+}
+function renderService(){const list=serviceData.endpoints,endpoint=p=>list.find(e=>e.path===p),metrics=endpoint('/stats')?.data||{},history=endpoint('/stats-history')?.data||{},health=endpoint('/health')?.data||{};$('service-version').textContent=health.version?'Headroom '+health.version:'Health unavailable';const status=$('service-status');status.replaceChildren();for(const p of ['/livez','/readyz','/health']){const e=endpoint(p),span=document.createElement('span');span.className='badge';span.textContent=p+' · '+(e?.data?.status||(e?.ok?'OK':'Unavailable'));if(!e?.ok)span.className+=' warning';status.append(span)}const cards=$('service-summary');cards.replaceChildren();for(const [label,value]of [['Live requests',metrics.requests?.total],['Live tokens saved',metrics.tokens?.saved],['Display-session tokens saved',history.display_session?.tokens_saved],['Lifetime tokens saved',history.lifetime?.tokens_saved]]){const card=document.createElement('div');card.className='panel card';const l=document.createElement('div');l.className='label';l.textContent=label;const n=document.createElement('div');n.className='number';n.textContent=value===undefined?'—':short(value);n.title=value===undefined?'Unavailable':fmt(value);card.append(l,n);cards.append(card)}const details=$('service-details');details.replaceChildren();for(const e of list){const d=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');summary.textContent=e.path+' · '+(e.http_status||'unreachable');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';pre.textContent=JSON.stringify(e.data||{error:e.error},null,2);d.append(summary,pre);details.append(d)}$('service-updated').textContent='Read from all five Headroom endpoints at '+new Date(serviceData.fetched_at).toLocaleTimeString()+'. Endpoint details omit configuration, internal URLs and project labels.';const rows=(history.series?.daily||[]).slice(-30),svg=$('service-chart');svg.replaceChildren();svg.toggleAttribute('hidden',!rows.length);$('service-empty').hidden=!!rows.length;if(!rows.length)return;const ns='http://www.w3.org/2000/svg',w=Math.max(svg.clientWidth,300),h=230,left=52,top=16,bottom=35,max=Math.max(...rows.map(x=>x.tokens_saved||0),1);svg.setAttribute('viewBox',`0 0 ${w} ${h}`);function add(tag,attrs,text){const el=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))el.setAttribute(k,v);if(text!==undefined)el.textContent=text;svg.append(el);return el}for(let i=0;i<4;i++){const y=top+(h-top-bottom)*i/3;add('line',{x1:left,y1:y,x2:w-10,y2:y});add('text',{x:left-8,y:y+4,'text-anchor':'end'},short(max*(1-i/3)))}const slot=(w-left-12)/rows.length;rows.forEach((r,i)=>{const bh=(r.tokens_saved||0)/max*(h-top-bottom),rect=add('rect',{x:left+i*slot+2,y:h-bottom-bh,width:Math.max(slot-4,1),height:Math.max(bh,1),fill:'var(--green)',rx:2}),title=document.createElementNS(ns,'title');title.textContent=r.timestamp+': '+fmt(r.tokens_saved)+' tokens saved';rect.append(title)});add('text',{x:left,y:h-8},rows[0].timestamp.slice(5,10));add('text',{x:w-10,y:h-8,'text-anchor':'end'},rows[rows.length-1].timestamp.slice(5,10))}
+$('refresh').onclick = load;
+$('range').onchange = () => { if (data) render(); };
+$('login').onsubmit = event => {
+  event.preventDefault();
+  if (busy || ohMyCPA) return;
+  manualKey = $('management-key').value.trim();
+  $('management-key').value = '';
+  if (manualKey) load();
+};
+window.addEventListener('storage', event => {
+  if (ohMyCPA || manualKey || ![null, 'isLoggedIn', 'cli-proxy-auth'].includes(event.key)) return;
+  blockedSession = '';
+  showLogin();
+  if (currentKey()) load();
+  else notice('Your Management Center session ended. Sign in again to continue.');
+});
+$('export').onclick=()=>{if(!data)return;const blob=new Blob([JSON.stringify({cpa:data,headroom:serviceData},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='cpa-headroom-stats-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url)};window.addEventListener('resize',()=>{if(data)draw(selectedHistory());if(serviceData)renderService()});
+load();
+setInterval(() => { if (!document.hidden && (ohMyCPA || currentKey())) load(); }, 10000);
+</script></body></html>

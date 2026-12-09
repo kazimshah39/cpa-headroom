@@ -1,0 +1,31 @@
+name: CPA Headroom checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux-amd64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Validate Go and dashboard authentication
+        run: |
+          test -z "$(gofmt -l *.go)"
+          go test -race ./...
+          go vet ./...
+          node tests/dashboard_auth.js
+      - name: Build and verify native archive
+        run: |
+          sh scripts/build.sh
+          (cd dist && sha256sum -c checksums.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpa-headroom-linux-amd64
+          path: |
+            dist/cpa-headroom_*.zip
+            dist/checksums.txt
+          if-no-files-found: error

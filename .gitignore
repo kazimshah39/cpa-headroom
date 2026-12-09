@@ -1,0 +1,6 @@
+/references/
+/work/
+/dist/
+*.so
+*.h
+.env
