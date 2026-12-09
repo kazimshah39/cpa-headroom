@@ -1,0 +1,3 @@
+# Release archives must ship byte-identical license notices on all runners.
+/LICENSE text eol=lf
+/licenses/* text eol=lf
