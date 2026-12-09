@@ -166,8 +166,10 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                        (entry['source_id'] == 'official' if store_source == 'official' else entry['source_url'] == store_source)), None)
         assert source, ('Missing store listing', store_source, listing.get('source_errors'))
         assert not source['installed'] and source['install_type'] == 'github-release', source
-        assert source['name'] == 'CPA Headroom' and source['version'] == VERSION, source
-        assert {'goos': 'linux', 'goarch': 'amd64'} in source['platforms'], source
+        # Stock CPA does not fetch release metadata while browsing an
+        # uninstalled GitHub plugin. The install below must resolve VERSION.
+        assert source['name'] == 'CPA Headroom' and source['version'] in ('', VERSION), source
+        assert source['repository'] == 'https://github.com/kazimshah39/cpa-headroom', source
         route = f"{store}/{PLUGIN}/install?source={source['source_id']}"
         assert request(route, method='POST')[0] in (401, 403)
         code, raw = request(route, admin, method='POST', timeout=75)
