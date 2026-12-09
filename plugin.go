@@ -17,14 +17,13 @@ import (
 )
 
 const (
-	version    = "0.1.2"
+	version    = "0.1.3"
 	pluginID   = "cpa-headroom"
 	pluginName = "Headroom"
 )
 
-// CPA requires a nonempty repository field. Local builds do not pretend
-// to have a public GitHub repository; CI or REPOSITORY_URL can set one.
-var repository = "urn:local:cpa-headroom"
+// Release builds use the canonical repository. Forks can override it via build.sh.
+var repository = "https://github.com/kazimshah39/cpa-headroom"
 var author = "Kazim Shah"
 
 type config struct {

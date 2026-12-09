@@ -5,10 +5,8 @@ repo=${REPOSITORY_URL:-}
 if [ -z "$repo" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   repo="https://github.com/$GITHUB_REPOSITORY"
 fi
-author=${PLUGIN_AUTHOR:-${GITHUB_REPOSITORY_OWNER:-}}
 metadata=
 if [ -n "$repo" ]; then metadata="$metadata -X main.repository=$repo"; fi
-if [ -n "$author" ]; then metadata="$metadata -X main.author=$author"; fi
 case "$(go env GOOS)" in
   linux) ext=so;;
   darwin) ext=dylib;;

@@ -20,6 +20,7 @@ with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
 with zipfile.ZipFile(archive) as z:
     assert z.namelist() == [library.name, 'LICENSE']
     assert z.testzip() is None
-if os.environ.get('GITHUB_ACTIONS') != 'true':
-    (root / 'dist' / 'checksums.txt').write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name + '\n')
+with archive.open('rb') as f:
+    digest = hashlib.file_digest(f, 'sha256').hexdigest()
+(root / 'dist' / 'checksums.txt').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
 print(archive.name)

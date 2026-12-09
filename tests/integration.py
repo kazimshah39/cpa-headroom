@@ -69,7 +69,7 @@ def available_port():
         return sock.getsockname()[1]
 
 
-def run(host, artifact, combo_library, tmp, fixture):
+def run(host, artifact, combo_library, tmp, fixture, store_source=None):
     port = available_port()
     origin = f'http://127.0.0.1:{port}'
     mock = f'http://127.0.0.1:{fixture.server_port}'
@@ -80,7 +80,8 @@ def run(host, artifact, combo_library, tmp, fixture):
     plugins = tmp / 'plugins' / platform
     plugins.mkdir(parents=True)
     (tmp / 'auths').mkdir()
-    shutil.copy2(artifact, plugins)
+    if artifact is not None:
+        shutil.copy2(artifact, plugins)
     shutil.copy2(combo_library, plugins)
     combos = tmp / 'combos.json'
     combos.write_text(json.dumps({'version': 1, 'combos': [{'id': cid, 'name': alias, 'enabled': True,
@@ -98,18 +99,24 @@ def run(host, artifact, combo_library, tmp, fixture):
                   PLUGIN: {'enabled': True, 'priority': 10, 'endpoint': mock + '/v1/compress', 'stats_path': str(stats)},
                   COMBO: {'enabled': True, 'state_file': str(combos)},
               }}}
+    if store_source:
+        # Start with no Headroom library or install state. Let CPA create its own
+        # store manifest and enable the versioned library before setting a mock endpoint.
+        del config['plugins']['configs'][PLUGIN]
+        if store_source != 'official':
+            config['plugins']['store-sources'] = [store_source]
     config_file = tmp / 'config.yaml'
     config_file.write_text(json.dumps(config))
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def request(path, key=None, body=None, extra=None):
+    def request(path, key=None, body=None, extra=None, method=None, timeout=8):
         headers = {'Content-Type': 'application/json', **(extra or {})}
         if key:
             headers['Authorization'] = 'Bearer ' + key
         req = urllib.request.Request(origin + path, data=json.dumps(body).encode() if body is not None else None,
-                                     headers=headers)
+                                     headers=headers, method=method)
         try:
-            with opener.open(req, timeout=8) as response:
+            with opener.open(req, timeout=timeout) as response:
                 return response.status, response.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read()
@@ -140,13 +147,49 @@ def run(host, artifact, combo_library, tmp, fixture):
         expected += [('trim-backup', 'Keep instructions intact', ORIGINAL if fails else TRIMMED)]
         assert fixture.inference == expected, fixture.inference
 
-    for cycle in range(2):
+    def install_from_store(process):
+        for _ in range(75):
+            assert process.poll() is None, 'CPA exited before store test'
+            try:
+                if request('/healthz')[0] == 200:
+                    break
+            except OSError:
+                pass
+            time.sleep(.2)
+        else:
+            raise AssertionError('CPA did not start for store test')
+        store = '/v8/management/plugins/store'
+        code, raw = request(store, admin, timeout=75)
+        assert code == 200, raw
+        listing = json.loads(raw)
+        source = next((entry for entry in listing['plugins'] if entry['id'] == PLUGIN and
+                       (entry['source_id'] == 'official' if store_source == 'official' else entry['source_url'] == store_source)), None)
+        assert source, ('Missing store listing', store_source, listing.get('source_errors'))
+        assert not source['installed'] and source['install_type'] == 'github-release', source
+        assert source['name'] == 'CPA Headroom' and source['version'] == VERSION, source
+        assert {'goos': 'linux', 'goarch': 'amd64'} in source['platforms'], source
+        route = f"{store}/{PLUGIN}/install?source={source['source_id']}"
+        assert request(route, method='POST')[0] in (401, 403)
+        code, raw = request(route, admin, method='POST', timeout=75)
+        result = json.loads(raw)
+        expected = plugins / f'{PLUGIN}-v{VERSION}.so'
+        assert code == 200 and result['status'] == 'installed' and result['version'] == VERSION, result
+        assert Path(result['path']) == expected and expected.is_file(), result
+        if checksum := os.environ.get('CPA_TEST_LIBRARY_SHA256'):
+            assert hashlib.sha256(expected.read_bytes()).hexdigest() == checksum
+        ready(process)
+        print(f'Store listed and installed CPA Headroom v{VERSION} from {source["source_id"]}.', flush=True)
+
+    for cycle in range(3 if store_source else 2):
         log = tmp / f'cpa-{cycle}.log'
         with log.open('w') as capture:
             p = subprocess.Popen([str(host), '-config', str(config_file)], cwd=tmp, stdout=capture, stderr=capture)
             try:
+                if store_source and cycle == 0:
+                    install_from_store(p)
+                    continue
                 start = ready(p)
-                if cycle:
+                if cycle == (2 if store_source else 1):
                     assert start['totals']['attempts'] == 5 and start['totals']['failures'] == 1, start['totals']
                     break
                 assert start['version'] == VERSION, start['version']
@@ -178,17 +221,23 @@ def run(host, artifact, combo_library, tmp, fixture):
             finally:
                 p.terminate()
                 p.wait(timeout=10)
-    print('Native CPA: renamed plugin and dashboard, authenticated stats, one compression pass per combo, rate-limit fallback, fail-open, direct compression and restart persistence passed.')
+                if store_source and cycle == 0 and (plugins / f'{PLUGIN}-v{VERSION}.so').is_file():
+                    # Change only the test instance; keep the store-installed library.
+                    config['plugins']['configs'][PLUGIN] = {'enabled': True, 'priority': 10,
+                        'endpoint': mock + '/v1/compress', 'stats_path': str(stats)}
+                    config_file.write_text(json.dumps(config))
+    print('Native CPA: dashboard, authenticated stats, one compression pass per combo, rate-limit fallback, fail-open, direct compression and restart persistence passed.')
 
 
 if __name__ == '__main__':
     host = Path(os.environ['CPA_TEST_HOST']).resolve(strict=True)
     combo = Path(os.environ['CPA_TEST_COMBO_ARTIFACT']).resolve(strict=True)
-    artifact = Path(os.environ.get('CPA_TEST_ARTIFACT', ROOT / 'dist/cpa-headroom.so')).resolve(strict=True)
+    store_source = os.environ.get('CPA_TEST_STORE_SOURCE')
+    artifact = None if store_source else Path(os.environ.get('CPA_TEST_ARTIFACT', ROOT / 'dist/cpa-headroom.so')).resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='cpa-headroom-') as tmp, http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as fixture:
         fixture.compression, fixture.inference, fixture.fail_compression = [], [], False
         threading.Thread(target=fixture.serve_forever, daemon=True).start()
         try:
-            run(host, artifact, combo, Path(tmp), fixture)
+            run(host, artifact, combo, Path(tmp), fixture, store_source)
         finally:
             fixture.shutdown()

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "cpa-headroom",
+      "name": "CPA Headroom",
+      "description": "Compress eligible request text once with a separate Headroom service, reuse it across matching Combo Access fallbacks, and view savings in the Headroom dashboard.",
+      "author": "Kazim Shah",
+      "repository": "https://github.com/kazimshah39/cpa-headroom",
+      "homepage": "https://github.com/kazimshah39/cpa-headroom",
+      "license": "MIT",
+      "tags": ["Interceptor", "Compression", "Statistics"],
+      "install": {"type": "github-release"}
+    }
+  ]
+}
