@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	version    = "0.1.5"
+	version    = "0.1.8"
 	pluginID   = "cpa-headroom"
 	pluginName = "Headroom"
 )
