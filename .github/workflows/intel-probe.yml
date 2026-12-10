@@ -45,7 +45,7 @@ jobs:
             echo "::group::Stock host $version with Combo Access 0.1.13"
             fixtures="$RUNNER_TEMP/cpa-$version"
             python3 scripts/fetch-test-dependencies.py darwin/amd64 "$fixtures" --host-version "$version" || exit 1
-            CPA_TEST_HOST="$fixtures/cli-proxy-api" \
+            CPA_TEST_PLATFORM=darwin/amd64 CPA_TEST_HOST="$fixtures/cli-proxy-api" \
             CPA_TEST_COMBO_ARTIFACT="$fixtures/cpa-combo-access-v0.1.13.dylib" \
             CPA_TEST_ARTIFACT="$PWD/dist/cpa-headroom.dylib" python3 tests/integration.py || failed=1
             echo '::endgroup::'
