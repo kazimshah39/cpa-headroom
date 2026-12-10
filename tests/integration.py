@@ -160,7 +160,7 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
 
     def stress():
         # Exercise simultaneous cross-runtime callbacks and low GC thresholds.
-        # Use unique text to verify that concurrent requests never mix outputs.
+        # In the fail-open batch, each request keeps its own unique input.
         def send(index, fails):
             text = f'{ORIGINAL}{index}'
             messages = [{'role': 'system', 'content': 'Keep instructions intact'}, {'role': 'user', 'content': text}]
@@ -215,8 +215,7 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
         assert Path(result['path']) == expected and expected.is_file(), result
         if checksum := os.environ.get('CPA_TEST_LIBRARY_SHA256'):
             assert hashlib.sha256(expected.read_bytes()).hexdigest() == checksum
-        # Stock macOS CPA stages the installed dylib and activates it on restart.
-        if platform.split('/')[0] != 'darwin':
+        if not result.get('restart_required'):
             ready(process)
         print(f'Store listed and installed CPA Headroom v{VERSION} from {source["source_id"]}.', flush=True)
 
@@ -242,6 +241,8 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 status, plugins_json = request('/v8/management/plugins', admin)
                 listing = json.loads(plugins_json)['plugins']
                 trim = next(item for item in listing if item['id'] == PLUGIN)
+                combo = next(item for item in listing if item['id'] == COMBO)
+                assert combo['registered'], combo
                 assert status == 200 and trim['registered'] and trim['metadata']['version'] == VERSION, trim
                 assert any(menu['menu'] == 'Headroom' for menu in trim['menus']), trim['menus']
                 check(alias, False)

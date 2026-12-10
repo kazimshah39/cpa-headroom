@@ -6,7 +6,7 @@ For example, with `Opus → Codex → backup`, the inbound `Opus` request is com
 
 ## Install
 
-Native packages are tested with **CLIProxyAPI v8.1.13**. Check the [release assets](https://github.com/kazimshah39/cpa-headroom/releases/latest) for your OS and architecture. Linux release builds target glibc 2.28+. A separate Headroom service with `/v1/compress` and `lossy_inline` support is required. The release does not bundle or run that service. Combo Access is optional.
+Native packages are tested with **CLIProxyAPI v8.1.13**. Intel Mac packages are also tested with **v8.1.19**. Check the [release assets](https://github.com/kazimshah39/cpa-headroom/releases/latest) for your OS and architecture. Linux release builds target glibc 2.28+. A separate Headroom service with `/v1/compress` and `lossy_inline` support is required. The release does not bundle or run that service. Combo Access is optional.
 
 ### Plugin Store
 
@@ -28,10 +28,10 @@ Download the ZIP for your OS and CPU and `checksums.txt` from [GitHub Releases](
 | OS in the ZIP name | Library | CPU labels |
 | --- | --- | --- |
 | `linux` | `cpa-headroom.so` | `amd64` (x86-64), `arm64` (AArch64) |
-| `darwin` (macOS) | `cpa-headroom.dylib` | `arm64` (Apple silicon) |
+| `darwin` (macOS) | `cpa-headroom.dylib` | `amd64` (Intel), `arm64` (Apple silicon) |
 | `windows` | `cpa-headroom.dll` | `amd64` (x86-64), `arm64` |
 
-Extract the library and put it under CPA's configured `plugins/<os>/<arch>/` directory as `cpa-headroom-v<release-version>.<extension>`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice. On macOS, restart CPA to install, update, or disable the plugin. Do not load the Apple silicon build in an Intel CPA process using Rosetta.
+Extract the library and put it under CPA's configured `plugins/<os>/<arch>/` directory as `cpa-headroom-v<release-version>.<extension>`. Never overwrite a loaded library. Disable any older Headroom interceptor before enabling this one to avoid compressing requests twice. On macOS, restart CPA to install, update, or disable the plugin. Choose the archive that matches the architecture of the CPA process.
 
 ## Configure
 
@@ -62,7 +62,9 @@ Compression can change wording. Disable this plugin for workflows that require e
 
 ## Build and test
 
-Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. The release workflow builds and tests the ZIPs on matching native GitHub runners. Intel macOS is not supported: the native test with Combo Access hit a shared Go runtime slot and crashed the host. No `references/` checkout is needed.
+Requires Go 1.26, a C compiler, Python 3.11+, and Node for the dashboard checks. The release build uses Zig 0.15.2 with `CC='zig cc -target x86_64-linux-gnu.2.28'`. The release workflow builds and tests the ZIPs on matching native GitHub runners. No `references/` checkout is needed.
+
+On Intel Macs, build with the isolated Go 1.26.10 toolchain from `bash scripts/prepare-intel-mac-go.sh /absolute/path/to/new-toolchain`, then prepend that directory's `bin` to `PATH` for `scripts/build.sh`. Headroom reserves its own pthread slot instead of sharing the fixed slots used by stock CPA and Combo Access. The build does not patch CPA or require runtime flags. It uses cooperative scheduling instead of changing the host's `SIGURG` handler. The release check covers the published Combo Access fixture in the same stock CPA process; it does not certify unrelated plugins that might share each other's runtime slots.
 
 ```sh
 go test -race ./...
