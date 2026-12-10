@@ -106,10 +106,10 @@ index 391d9bc..a109942 100644
  // CALL retpolineAX / JMP retpolineAX.
 diff --git a/src/runtime/cgo/cpa_tls_darwin_amd64.c b/src/runtime/cgo/cpa_tls_darwin_amd64.c
 new file mode 100644
-index 0000000..e07943d
+index 0000000..c17daf7
 --- /dev/null
 +++ b/src/runtime/cgo/cpa_tls_darwin_amd64.c
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +//go:build goexperiment.cpapthreadtls
 +
 +#include <pthread.h>
@@ -122,6 +122,8 @@ index 0000000..e07943d
 +// against libpthread before any Go code or signal handler can use it.
 +int x_cpa_init_pthread_tls(uintptr_t *offset) {
 +    pthread_key_t key;
++    uintptr_t index;
++    void *value;
 +    if (pthread_key_create(&key, NULL) != 0) return 1;
 +    // Slots below 256 belong to Apple or other fixed-offset users. Do not
 +    // probe (or leave a key in use) if libpthread ever changes the layout.
@@ -129,8 +131,7 @@ index 0000000..e07943d
 +        pthread_key_delete(key);
 +        return 1;
 +    }
-+    uintptr_t index = key * sizeof(void *);
-+    void *value;
++    index = key * sizeof(void *);
 +    if (pthread_setspecific(key, &key) == 0) {
 +        __asm__ volatile("movq %%gs:(%1), %0" : "=r" (value) : "r" (index) : "memory");
 +        if (value == &key && pthread_setspecific(key, NULL) == 0) {
