@@ -1,0 +1,51 @@
+name: Intel stock CPA comparison
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.10'
+      - name: Build with the same Intel slot as Combo Access (known-bad baseline)
+        run: |
+          set -euo pipefail
+          test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = darwin/amd64
+          stock=$(go env GOROOT)
+          fixed="$RUNNER_TEMP/go-fixed"
+          cp -R "$stock" "$fixed"
+          chmod -R u+w "$fixed"
+          python3 - "$fixed" <<'PY'
+          from pathlib import Path
+          import sys
+          for path, original in (
+              ('cmd/link/internal/ld/sym.go', 'ctxt.Tlsoffset = 0x30'),
+              ('runtime/sys_darwin_amd64.s', 'MOVQ\tDX, 0x30(GS)'),
+          ):
+              path = Path(sys.argv[1], 'src', path)
+              text = path.read_text()
+              assert text.count(original) == 1
+              path.write_text(text.replace(original, original.replace('0x30', '0x58')))
+          PY
+          (cd "$fixed/src"; env -u GOROOT GOROOT_BOOTSTRAP="$stock" GOTOOLCHAIN=local ./make.bash)
+          PATH="$fixed/bin:$PATH" sh scripts/build.sh
+      - name: Compare both stock hosts
+        run: |
+          set -uo pipefail
+          failed=0
+          for version in 8.1.13 8.1.19; do
+            echo "::group::Stock host $version with Combo Access 0.1.13"
+            fixtures="$RUNNER_TEMP/cpa-$version"
+            python3 scripts/fetch-test-dependencies.py darwin/amd64 "$fixtures" --host-version "$version" || exit 1
+            CPA_TEST_HOST="$fixtures/cli-proxy-api" \
+            CPA_TEST_COMBO_ARTIFACT="$fixtures/cpa-combo-access-v0.1.13.dylib" \
+            CPA_TEST_ARTIFACT="$PWD/dist/cpa-headroom.dylib" python3 tests/integration.py || failed=1
+            echo '::endgroup::'
+          done
+          exit "$failed"
