@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Test the packaged plugin with Combo Access on isolated native CPA."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.server
 import json
@@ -80,6 +81,13 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
     platform = os.environ.get('CPA_TEST_PLATFORM', 'linux/amd64')
     extension = LIB_EXT[platform.split('/')[0]]
     installed_library = f'{PLUGIN}-v{VERSION}.{extension}'
+    stress_batches = 3 if os.environ.get('CPA_TEST_STRESS') == '1' else 0
+    batch_size = 32
+    attempts = 5 + stress_batches * batch_size
+    failures = 1 + (batch_size if stress_batches else 0)
+
+    def expected_totals(totals):
+        return (totals['attempts'], totals['failures']) == (attempts, failures)
     plugins = tmp / 'plugins' / platform
     plugins.mkdir(parents=True)
     (tmp / 'auths').mkdir()
@@ -150,6 +158,31 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
         expected += [('trim-backup', 'Keep instructions intact', ORIGINAL if fails else TRIMMED)]
         assert fixture.inference == expected, fixture.inference
 
+    def stress():
+        # Exercise simultaneous cross-runtime callbacks and low GC thresholds.
+        # Use unique text to verify that concurrent requests never mix outputs.
+        def send(index, fails):
+            text = f'{ORIGINAL}{index}'
+            messages = [{'role': 'system', 'content': 'Keep instructions intact'}, {'role': 'user', 'content': text}]
+            code, body = request('/v1/chat/completions', client, {'model': alias, 'stream': bool(index % 2),
+                                'messages': messages}, timeout=45)
+            assert code == 200 and b'fixture answer' in body, (index, code, body[:500])
+            wanted = text if fails else TRIMMED
+            return [('trim-primary', 'Keep instructions intact', wanted),
+                    ('trim-backup', 'Keep instructions intact', wanted)]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for batch in range(stress_batches):
+                fixture.compression.clear()
+                fixture.inference.clear()
+                fails = batch == 1
+                fixture.fail_compression = fails
+                futures = [pool.submit(send, n, fails) for n in range(batch_size)]
+                expected = [item for result in futures for item in result.result()]
+                assert fixture.compression == [alias] * batch_size, fixture.compression
+                assert sorted(fixture.inference) == sorted(expected), len(fixture.inference)
+        print(f'Stock CPA handled {stress_batches * batch_size} concurrent-workload combo requests with both plugins.', flush=True)
+
     def install_from_store(process):
         for _ in range(75):
             assert process.poll() is None, 'CPA exited before store test'
@@ -182,7 +215,9 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
         assert Path(result['path']) == expected and expected.is_file(), result
         if checksum := os.environ.get('CPA_TEST_LIBRARY_SHA256'):
             assert hashlib.sha256(expected.read_bytes()).hexdigest() == checksum
-        ready(process)
+        # Stock macOS CPA stages the installed dylib and activates it on restart.
+        if platform.split('/')[0] != 'darwin':
+            ready(process)
         print(f'Store listed and installed CPA Headroom v{VERSION} from {source["source_id"]}.', flush=True)
 
     for cycle in range(3 if store_source else 2):
@@ -195,7 +230,7 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                     continue
                 start = ready(p)
                 if cycle == (2 if store_source else 1):
-                    assert start['totals']['attempts'] == 5 and start['totals']['failures'] == 1, start['totals']
+                    assert expected_totals(start['totals']), start['totals']
                     break
                 assert start['version'] == VERSION, start['version']
                 status, page = request(RESOURCE)
@@ -214,9 +249,11 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 check(alias, True, responses=True)
                 check(alias, True, fails=True)
                 check('trim-backup', True, extra={'X-Source': 'plugin_host_model_callback'})
+                if stress_batches:
+                    stress()
                 status, stats_body = request(MANAGEMENT + '/stats', admin)
                 totals = json.loads(stats_body)['totals']
-                assert status == 200 and totals['attempts'] == 5 and totals['failures'] == 1, totals
+                assert status == 200 and expected_totals(totals), totals
                 assert ORIGINAL.encode() not in stats_body and TRIMMED.encode() not in stats_body
                 assert request(MANAGEMENT + '/service-stats', admin)[0] == 200
                 # Python terminates Windows children without a graceful shutdown.
@@ -224,7 +261,7 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
                 # before testing that a new CPA process reads them back.
                 for _ in range(50):
                     saved = json.loads(stats.read_text())['totals']
-                    if saved['attempts'] == 5 and saved['failures'] == 1:
+                    if expected_totals(saved):
                         break
                     time.sleep(.1)
                 else:

@@ -1,7 +1,7 @@
 name: Intel stock CPA comparison
 on:
   push:
-    branches: [intel-store-release]
+    branches: [intel-tls-prototype]
 permissions:
   contents: read
 jobs:
@@ -15,29 +15,18 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.10'
-      - name: Build with the same Intel slot as Combo Access (known-bad baseline)
+      - name: Build with a private pthread key
         run: |
           set -euo pipefail
-          test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = darwin/amd64
-          stock=$(go env GOROOT)
-          fixed="$RUNNER_TEMP/go-fixed"
-          cp -R "$stock" "$fixed"
-          chmod -R u+w "$fixed"
-          python3 - "$fixed" <<'PY'
-          from pathlib import Path
-          import sys
-          for path, original in (
-              ('cmd/link/internal/ld/sym.go', 'ctxt.Tlsoffset = 0x30'),
-              ('runtime/sys_darwin_amd64.s', 'MOVQ\tDX, 0x30(GS)'),
-          ):
-              path = Path(sys.argv[1], 'src', path)
-              text = path.read_text()
-              assert text.count(original) == 1
-              path.write_text(text.replace(original, original.replace('0x30', '0x58')))
-          PY
-          (cd "$fixed/src"; env -u GOROOT GOROOT_BOOTSTRAP="$stock" GOTOOLCHAIN=local ./make.bash)
-          PATH="$fixed/bin:$PATH" sh scripts/build.sh
+          bash scripts/prepare-intel-mac-go.sh "$RUNNER_TEMP/headroom-go"
+          PATH="$RUNNER_TEMP/headroom-go/bin:$PATH" GOTOOLCHAIN=local sh scripts/build.sh
+          file dist/cpa-headroom.dylib
+          nm -gU dist/cpa-headroom.dylib | grep ' _cliproxy_plugin_init$'
       - name: Compare both stock hosts
+        env:
+          CPA_TEST_STRESS: '1'
+          GOMAXPROCS: '4'
+          GOGC: '10'
         run: |
           set -uo pipefail
           failed=0
