@@ -1,5 +1,7 @@
 name: Intel stock CPA comparison
-on: workflow_dispatch
+on:
+  push:
+    branches: [intel-store-release]
 permissions:
   contents: read
 jobs:
