@@ -1,0 +1,240 @@
+diff --git a/src/cmd/internal/obj/x86/obj6.go b/src/cmd/internal/obj/x86/obj6.go
+index ed41d81..56c57a4 100644
+--- a/src/cmd/internal/obj/x86/obj6.go
++++ b/src/cmd/internal/obj/x86/obj6.go
+@@ -36,13 +36,21 @@ import (
+ 	"cmd/internal/src"
+ 	"cmd/internal/sys"
+ 	"internal/abi"
++	"internal/buildcfg"
+ 	"log"
+ 	"math"
+ 	"path"
+ 	"strings"
+ )
+ 
++func darwinDynamicTLS(ctxt *obj.Link) bool {
++	return ctxt.Headtype == objabi.Hdarwin && ctxt.Arch.Family == sys.AMD64 && buildcfg.Experiment.CPAPthreadTLS
++}
++
+ func CanUse1InsnTLS(ctxt *obj.Link) bool {
++	if darwinDynamicTLS(ctxt) {
++		return false
++	}
+ 	if isAndroid {
+ 		// Android uses a global variable for the tls offset.
+ 		return false
+@@ -194,6 +202,20 @@ func progedit(ctxt *obj.Link, p *obj.Prog, newprog obj.ProgAlloc) {
+ 		}
+ 	}
+ 
++	if darwinDynamicTLS(ctxt) {
++		// MOVQ TLS, reg loads the process-local offset. The following
++		// load/store adds the current thread's GS base to it.
++		if p.As == AMOVQ && p.From.Type == obj.TYPE_REG && p.From.Reg == REG_TLS {
++			p.From = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: ctxt.Lookup("runtime.tls_g")}
++		}
++		for _, addr := range []*obj.Addr{&p.From, &p.To} {
++			if addr.Type == obj.TYPE_MEM && addr.Index == REG_TLS {
++				addr.Index = REG_GS
++				addr.Scale = 1
++			}
++		}
++	}
++
+ 	// TODO: Remove.
+ 	if ctxt.Headtype == objabi.Hwindows && ctxt.Arch.Family == sys.AMD64 || ctxt.Headtype == objabi.Hplan9 {
+ 		if p.From.Scale == 1 && p.From.Index == REG_TLS {
+diff --git a/src/internal/goexperiment/exp_cpapthreadtls_off.go b/src/internal/goexperiment/exp_cpapthreadtls_off.go
+new file mode 100644
+index 0000000..ec5b5e1
+--- /dev/null
++++ b/src/internal/goexperiment/exp_cpapthreadtls_off.go
+@@ -0,0 +1,8 @@
++// Code generated for the CPA Headroom toolchain. DO NOT EDIT.
++
++//go:build !goexperiment.cpapthreadtls
++
++package goexperiment
++
++const CPAPthreadTLS = false
++const CPAPthreadTLSInt = 0
+diff --git a/src/internal/goexperiment/exp_cpapthreadtls_on.go b/src/internal/goexperiment/exp_cpapthreadtls_on.go
+new file mode 100644
+index 0000000..d26e682
+--- /dev/null
++++ b/src/internal/goexperiment/exp_cpapthreadtls_on.go
+@@ -0,0 +1,8 @@
++// Code generated for the CPA Headroom toolchain. DO NOT EDIT.
++
++//go:build goexperiment.cpapthreadtls
++
++package goexperiment
++
++const CPAPthreadTLS = true
++const CPAPthreadTLSInt = 1
+diff --git a/src/internal/goexperiment/flags.go b/src/internal/goexperiment/flags.go
+index 2cfb715..4438772 100644
+--- a/src/internal/goexperiment/flags.go
++++ b/src/internal/goexperiment/flags.go
+@@ -55,6 +55,9 @@ package goexperiment
+ //
+ // If you change this struct definition, run "go generate".
+ type Flags struct {
++	// CPAPthreadTLS gives a Darwin amd64 C-shared runtime its own pthread key.
++	CPAPthreadTLS bool
++
+ 	FieldTrack        bool
+ 	PreemptibleLoops  bool
+ 	StaticLockRanking bool
+diff --git a/src/runtime/asm_amd64.s b/src/runtime/asm_amd64.s
+index 391d9bc..a109942 100644
+--- a/src/runtime/asm_amd64.s
++++ b/src/runtime/asm_amd64.s
+@@ -2139,6 +2139,12 @@ GLOBL runtime·tls_g+0(SB), NOPTR, $8
+ GLOBL runtime·tls_g+0(SB), NOPTR, $8
+ #endif
+ 
++#ifdef GOOS_darwin
++#ifdef GOEXPERIMENT_cpapthreadtls
++GLOBL runtime·tls_g+0(SB), NOPTR, $8
++#endif
++#endif
++
+ // The compiler and assembler's -spectre=ret mode rewrites
+ // all indirect CALL AX / JMP AX instructions to be
+ // CALL retpolineAX / JMP retpolineAX.
+diff --git a/src/runtime/cgo/cpa_tls_darwin_amd64.c b/src/runtime/cgo/cpa_tls_darwin_amd64.c
+new file mode 100644
+index 0000000..e07943d
+--- /dev/null
++++ b/src/runtime/cgo/cpa_tls_darwin_amd64.c
+@@ -0,0 +1,32 @@
++//go:build goexperiment.cpapthreadtls
++
++#include <pthread.h>
++#include <stdint.h>
++
++// Must not be visible to other dylibs with their own Go runtime.
++__attribute__((visibility("hidden"))) int cpa_headroom_pthread_tls_ready;
++
++// Keep this key for the lifetime of the loaded runtime. Verify the mapping
++// against libpthread before any Go code or signal handler can use it.
++int x_cpa_init_pthread_tls(uintptr_t *offset) {
++    pthread_key_t key;
++    if (pthread_key_create(&key, NULL) != 0) return 1;
++    // Slots below 256 belong to Apple or other fixed-offset users. Do not
++    // probe (or leave a key in use) if libpthread ever changes the layout.
++    if (key < 256 || key >= 4096) {
++        pthread_key_delete(key);
++        return 1;
++    }
++    uintptr_t index = key * sizeof(void *);
++    void *value;
++    if (pthread_setspecific(key, &key) == 0) {
++        __asm__ volatile("movq %%gs:(%1), %0" : "=r" (value) : "r" (index) : "memory");
++        if (value == &key && pthread_setspecific(key, NULL) == 0) {
++            *offset = index;
++            cpa_headroom_pthread_tls_ready = 1;
++            return 0;
++        }
++    }
++    pthread_key_delete(key);
++    return 1;
++}
+diff --git a/src/runtime/cgo/cpa_tls_darwin_amd64.go b/src/runtime/cgo/cpa_tls_darwin_amd64.go
+new file mode 100644
+index 0000000..a56fa45
+--- /dev/null
++++ b/src/runtime/cgo/cpa_tls_darwin_amd64.go
+@@ -0,0 +1,9 @@
++//go:build goexperiment.cpapthreadtls
++
++package cgo
++
++//go:cgo_import_static x_cpa_init_pthread_tls
++//go:linkname x_cpa_init_pthread_tls x_cpa_init_pthread_tls
++//go:linkname _cpa_init_pthread_tls _cpa_init_pthread_tls
++var x_cpa_init_pthread_tls byte
++var _cpa_init_pthread_tls = &x_cpa_init_pthread_tls
+diff --git a/src/runtime/rt0_darwin_amd64.s b/src/runtime/rt0_darwin_amd64.s
+index ed804d4..1537de8 100644
+--- a/src/runtime/rt0_darwin_amd64.s
++++ b/src/runtime/rt0_darwin_amd64.s
+@@ -3,11 +3,33 @@
+ // license that can be found in the LICENSE file.
+ 
+ #include "textflag.h"
++#include "cgo/abi_amd64.h"
+ 
+ TEXT _rt0_amd64_darwin(SB),NOSPLIT,$-8
+ 	JMP	_rt0_amd64(SB)
+ 
+ // When linking with -shared, this symbol is called when the shared library
+ // is loaded.
+-TEXT _rt0_amd64_darwin_lib(SB),NOSPLIT,$0
++TEXT _rt0_amd64_darwin_lib(SB),NOSPLIT|NOFRAME,$0
++#ifdef GOEXPERIMENT_cpapthreadtls
++	PUSH_REGS_HOST_TO_ABI0()
++	MOVQ	DI, R12
++	MOVQ	SI, R13
++	MOVQ	SP, BX
++	ANDQ	$~15, SP
++	LEAQ	runtime·tls_g(SB), DI
++	MOVQ	_cpa_init_pthread_tls(SB), AX
++	CALL	AX
++	MOVQ	BX, SP
++	MOVQ	R12, DI
++	MOVQ	R13, SI
++	POP_REGS_HOST_TO_ABI0()
++	TESTL	AX, AX
++	JNZ	tls_unavailable
++#endif
+ 	JMP	_rt0_amd64_lib(SB)
++#ifdef GOEXPERIMENT_cpapthreadtls
++tls_unavailable:
++	// CPA's C entrypoint rejects the plugin without calling into Go.
++	RET
++#endif
+diff --git a/src/runtime/signal_unix.go b/src/runtime/signal_unix.go
+index f352cb3..8ee7680 100644
+--- a/src/runtime/signal_unix.go
++++ b/src/runtime/signal_unix.go
+@@ -170,6 +170,10 @@ func sigInstallGoHandler(sig uint32) bool {
+ 		return true
+ 	}
+ 
++	if GOOS == "darwin" && GOARCH == "amd64" && goexperiment.CPAPthreadTLS && sig == sigPreempt {
++		return false
++	}
++
+ 	t := &sigtable[sig]
+ 	if t.flags&_SigSetStack != 0 {
+ 		return false
+@@ -358,7 +362,7 @@ func doSigPreempt(gp *g, ctxt *sigctxt) {
+ 	}
+ }
+ 
+-const preemptMSupported = true
++const preemptMSupported = !(GOOS == "darwin" && GOARCH == "amd64" && goexperiment.CPAPthreadTLS)
+ 
+ // preemptM sends a preemption request to mp. This request may be
+ // handled asynchronously and may be coalesced with other requests to
+diff --git a/src/runtime/sys_darwin_amd64.s b/src/runtime/sys_darwin_amd64.s
+index 6ff95ea..0b984c7 100644
+--- a/src/runtime/sys_darwin_amd64.s
++++ b/src/runtime/sys_darwin_amd64.s
+@@ -394,8 +394,13 @@ TEXT runtime·mstart_stub(SB),NOSPLIT|NOFRAME,$0
+ 	MOVQ	m_g0(DI), DX // g
+ 
+ 	// Initialize TLS entry.
++#ifdef GOEXPERIMENT_cpapthreadtls
++	get_tls(CX)
++	MOVQ	DX, g(CX)
++#else
+ 	// See cmd/link/internal/ld/sym.go:computeTLSOffset.
+ 	MOVQ	DX, 0x30(GS)
++#endif
+ 
+ 	CALL	runtime·mstart(SB)
+ 

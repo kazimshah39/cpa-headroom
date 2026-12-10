@@ -12,7 +12,16 @@ GOARCH=$(go env GOARCH)
 export GOOS GOARCH
 case "$GOOS" in
   linux) ext=so;;
-  darwin) ext=dylib;;
+  darwin)
+    ext=dylib
+    if [ "$GOARCH" = amd64 ]; then
+      export GOEXPERIMENT=cpapthreadtls
+      if ! go version >/dev/null; then
+        echo 'Use the patched Go toolchain from scripts/prepare-intel-mac-go.sh for Intel macOS.' >&2
+        exit 1
+      fi
+    fi
+    ;;
   windows) ext=dll;;
   *) echo 'Unsupported operating system' >&2; exit 1;;
 esac
