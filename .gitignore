@@ -3,4 +3,5 @@
 /dist/
 *.so
 *.h
+!plugin_abi.h
 .env
