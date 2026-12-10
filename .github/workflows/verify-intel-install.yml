@@ -1,0 +1,35 @@
+name: Verify Intel store installation
+on:
+  push:
+    branches: [verify-v018-install]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    env:
+      # Required to resolve the draft by tag. Access is read-only for this repo.
+      GITHUB_TOKEN: ${{ github.token }}
+      CPA_TEST_STORE_VERSION: 0.1.8
+      CPA_TEST_PLATFORM: darwin/amd64
+      CPA_TEST_STRESS: '1'
+      CPA_TEST_STORE_SOURCE: https://raw.githubusercontent.com/kazimshah39/cpa-headroom/main/registry.json
+      GOGC: '10'
+      GOMAXPROCS: '4'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install the exact release candidate through the stock store
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          candidate="$RUNNER_TEMP/cpa-bundle"
+          gh run download 48449472674 --repo "$GITHUB_REPOSITORY" -n tested-release -D "$candidate"
+          python3 scripts/check-release.py "$candidate"
+          export CPA_TEST_LIBRARY_SHA256=$(unzip -p "$candidate/cpa-headroom_0.1.8_darwin_amd64.zip" cpa-headroom.dylib | shasum -a 256 | cut -d' ' -f1)
+          fixtures="$RUNNER_TEMP/cpa-fixtures"
+          python3 scripts/fetch-test-dependencies.py "$CPA_TEST_PLATFORM" "$fixtures" --host-version 8.1.19
+          CPA_TEST_HOST="$fixtures/cli-proxy-api" \
+          CPA_TEST_COMBO_ARTIFACT="$fixtures/cpa-combo-access-v0.1.13.dylib" python3 tests/integration.py

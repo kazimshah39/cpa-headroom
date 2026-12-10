@@ -207,6 +207,9 @@ def run(host, artifact, combo_library, tmp, fixture, store_source=None):
         assert source['name'] == 'CPA Headroom' and source['version'] in ('', VERSION), source
         assert source['repository'] == 'https://github.com/kazimshah39/cpa-headroom', source
         route = f"{store}/{PLUGIN}/install?source={source['source_id']}"
+        if requested_version := os.environ.get('CPA_TEST_STORE_VERSION'):
+            assert requested_version == VERSION
+            route += f'&version={requested_version}'
         assert request(route, method='POST')[0] in (401, 403)
         code, raw = request(route, admin, method='POST', timeout=75)
         result = json.loads(raw)
